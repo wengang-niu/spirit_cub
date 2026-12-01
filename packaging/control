@@ -1,0 +1,11 @@
+Package: spirit-cub
+Version: 1.0.0
+Section: utils
+Priority: optional
+Architecture: all
+Maintainer: Niu Wengang <user@localhost>
+Depends: python3, python3-pyqt5, python3-pynput, python3-pil
+Description: Desktop red panda pet with smart rest reminders
+ Spirit Cub is an adorable, interactive red panda companion for your desktop.
+ It monitors mouse and keyboard input (3-minute window) and gently reminds
+ you to take a break after 45 minutes of continuous work.

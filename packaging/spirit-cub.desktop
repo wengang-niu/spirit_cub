@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Spirit Cub
+Name[zh_CN]=桌面小熊猫
+Comment=Adorable desktop pet reminding you to rest after 45 minutes of work
+Comment[zh_CN]=生动活泼的小熊猫桌面常驻宠物，连续工作45分钟提醒休息
+Exec=/usr/bin/spirit-cub
+Icon=spirit-cub
+Terminal=false
+Type=Application
+Categories=Utility;Amusement;
+StartupNotify=false
