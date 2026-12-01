@@ -21,11 +21,11 @@ class InputMonitor:
     def _record_activity(self):
         now = time.time()
         with self._lock:
-            # 过滤超高频事件抖动（每 0.2 秒最多上报一次回调以降低 CPU 开销）
-            if now - self.last_activity_time < 0.2:
-                self.last_activity_time = now
-                return
+            prev = self.last_activity_time
             self.last_activity_time = now
+            # 过滤超高频事件抖动（0.2 秒内不重复上报回调以降低 CPU 开销）
+            if now - prev < 0.2:
+                return
 
         if self.on_activity:
             try:
@@ -33,16 +33,16 @@ class InputMonitor:
             except Exception:
                 pass
 
-    def _on_mouse_move(self, x, y):
+    def _on_mouse_move(self, *_):
         self._record_activity()
 
-    def _on_mouse_click(self, x, y, button, pressed):
+    def _on_mouse_click(self, *_):
         self._record_activity()
 
-    def _on_mouse_scroll(self, x, y, dx, dy):
+    def _on_mouse_scroll(self, *_):
         self._record_activity()
 
-    def _on_key_press(self, key):
+    def _on_key_press(self, *_):
         self._record_activity()
 
     def start(self):

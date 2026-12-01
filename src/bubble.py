@@ -42,11 +42,10 @@ class SpeechBubble(QWidget):
         self.hide_timer.setSingleShot(True)
         self.hide_timer.timeout.connect(self.hide)
 
-    def show_message(self, text: str, timeout_ms: int = 6000, target_pos=None):
+    def show_message(self, text: str, timeout_ms: int = 6000):
+        """展示气泡；位置由调用方（PetWidget）负责摆放到宠物上方"""
         self.label.setText(text)
         self.adjustSize()
-        if target_pos:
-            self.move(target_pos.x() - (self.width() // 2) + 64, target_pos.y() - self.height() - 8)
         self.show()
         self.raise_()
         self.hide_timer.start(timeout_ms)

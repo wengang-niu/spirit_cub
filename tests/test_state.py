@@ -2,9 +2,9 @@
 状态机与时间规则单元测试
 """
 import unittest
-from unittest.mock import MagicMock
-from src.pet_state import PetStateMachine, PetMode
+
 from src import config
+from src.pet_state import PetMode, PetStateMachine
 
 
 class TestPetStateMachine(unittest.TestCase):
@@ -19,7 +19,7 @@ class TestPetStateMachine(unittest.TestCase):
         # 初始为 IDLE
         self.assertEqual(self.sm.current_state, PetMode.IDLE)
 
-        # 模拟用户持续活跃 (idle_sec = 0.5s <= 180s)
+        # 模拟用户持续活跃 (idle_sec = 0.5s <= 3 分钟)
         self.sm.update_tick(idle_seconds=0.5)
         self.assertEqual(self.sm.current_state, PetMode.WORKING)
         self.assertEqual(self.sm.continuous_work_seconds, 1)
@@ -44,6 +44,29 @@ class TestPetStateMachine(unittest.TestCase):
         self.assertEqual(self.sm.current_state, PetMode.REMINDING)
         self.assertEqual(len(self.reminds), 1)
         self.assertTrue(self.sm.reminded)
+
+    def test_force_working_rearms_reminder(self):
+        """回归：提醒后手动切回工作模式必须重置计时与提醒标记"""
+        self.sm.current_state = PetMode.REMINDING
+        self.sm.reminded = True
+        self.sm.continuous_work_seconds = config.WORK_LIMIT_TIME + 100
+
+        self.sm.force_state("working")
+        self.assertFalse(self.sm.reminded)
+        self.assertEqual(self.sm.continuous_work_seconds, 0)
+
+        # 新一轮累计到达阈值后应再次触发提醒
+        self.sm.continuous_work_seconds = config.WORK_LIMIT_TIME - 1
+        self.sm.update_tick(idle_seconds=1)
+        self.assertEqual(self.sm.current_state, PetMode.REMINDING)
+        self.assertEqual(len(self.reminds), 1)
+
+    def test_force_reminding_emits_signal(self):
+        """手动测试提醒：进入提醒状态并立即触发一次信号"""
+        self.sm.force_state("reminding")
+        self.assertEqual(self.sm.current_state, PetMode.REMINDING)
+        self.assertTrue(self.sm.reminded)
+        self.assertEqual(len(self.reminds), 1)
 
 
 if __name__ == "__main__":

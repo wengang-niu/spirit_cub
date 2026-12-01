@@ -3,7 +3,6 @@
 """
 from PyQt5.QtWidgets import QSystemTrayIcon, QMenu, QAction, QApplication
 from PyQt5.QtGui import QIcon
-from pathlib import Path
 
 from src.config import ASSETS_DIR
 

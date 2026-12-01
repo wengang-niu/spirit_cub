@@ -32,6 +32,17 @@ def create_canvas():
     return Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
 
 
+def save_animation(frames, output_dir: Path, name: str, duration_ms: int):
+    """保存逐帧 PNG 并合成循环 GIF"""
+    for i, frame in enumerate(frames):
+        frame.save(output_dir / f"{name}_{i}.png")
+    frames[0].save(
+        output_dir / f"{name}.gif",
+        save_all=True, append_images=frames[1:],
+        duration=duration_ms, loop=0, transparency=0, disposal=2,
+    )
+
+
 def draw_red_panda_tail(draw, base_x, base_y, swing_angle, length=46, thickness=18):
     """绘制小熊猫标志性蓬松九节环纹尾巴"""
     # 模拟弯曲尾巴
@@ -41,25 +52,21 @@ def draw_red_panda_tail(draw, base_x, base_y, swing_angle, length=46, thickness=
 
     # 绘制蓬松多边形/椭圆模拟尾巴
     segments = 6
-    prev_x, prev_y = base_x, base_y
     for i in range(1, segments + 1):
         t = i / segments
         curr_x = base_x + (tip_x - base_x) * t + math.sin(t * math.pi) * 8
         curr_y = base_y + (tip_y - base_y) * t
         radius = thickness * (0.8 + 0.4 * math.sin(t * math.pi))
 
-        color = COLOR_FUR_RED if (i % 2 == 1) else COLOR_TAIL_STRIPE
+        color = COLOR_FUR_RED if i % 2 else COLOR_TAIL_STRIPE
         if i == segments:
             color = COLOR_FUR_DARK_RED
 
         draw.ellipse([curr_x - radius/2, curr_y - radius/2, curr_x + radius/2, curr_y + radius/2], fill=color)
-        prev_x, prev_y = curr_x, curr_y
 
 
 def draw_red_panda_head(draw, cx, cy, blink=False, mouth="smile"):
     """绘制小熊猫头部（包含大耳、白色眉斑与腮毛）"""
-    # 耳朵（左、右）
-    ear_w, ear_h = 24, 26
     # 左耳
     draw.polygon([(cx - 32, cy - 8), (cx - 24, cy - 32), (cx - 8, cy - 20)], fill=COLOR_FUR_RED)
     draw.polygon([(cx - 28, cy - 9), (cx - 23, cy - 27), (cx - 12, cy - 19)], fill=COLOR_EAR_INNER)
@@ -143,12 +150,9 @@ def generate_idle_frames(output_dir: Path):
         blink = (frame_idx in [3, 4])
         draw_red_panda_head(draw, cx=64, cy=46 + breath_y, blink=blink, mouth="smile")
 
-        file_path = output_dir / f"idle_{frame_idx}.png"
-        img.save(file_path)
         frames.append(img)
 
-    # 保存循环 GIF
-    frames[0].save(output_dir / "idle.gif", save_all=True, append_images=frames[1:], duration=130, loop=0, transparency=0, disposal=2)
+    save_animation(frames, output_dir, "idle", 130)
 
 
 def generate_working_frames(output_dir: Path):
@@ -196,11 +200,9 @@ def generate_working_frames(output_dir: Path):
         sparkle_y = 40 - sparkle_phase * 3
         draw.ellipse([sparkle_x, sparkle_y, sparkle_x + 3, sparkle_y + 3], fill=(255, 230, 100, 220))
 
-        file_path = output_dir / f"working_{frame_idx}.png"
-        img.save(file_path)
         frames.append(img)
 
-    frames[0].save(output_dir / "working.gif", save_all=True, append_images=frames[1:], duration=110, loop=0, transparency=0, disposal=2)
+    save_animation(frames, output_dir, "working", 110)
 
 
 def generate_resting_frames(output_dir: Path):
@@ -257,11 +259,9 @@ def generate_resting_frames(output_dir: Path):
         # 高光点
         draw.point((b_x + 1, b_y + 1), fill=(255, 255, 255, 230))
 
-        file_path = output_dir / f"resting_{frame_idx}.png"
-        img.save(file_path)
         frames.append(img)
 
-    frames[0].save(output_dir / "resting.gif", save_all=True, append_images=frames[1:], duration=180, loop=0, transparency=0, disposal=2)
+    save_animation(frames, output_dir, "resting", 180)
 
 
 def generate_reminding_frames(output_dir: Path):
@@ -309,11 +309,9 @@ def generate_reminding_frames(output_dir: Path):
         # 简易红色爱心
         draw.polygon([(heart_x, heart_y + 10), (heart_x - 8, heart_y + 2), (heart_x - 4, heart_y - 4), (heart_x, heart_y), (heart_x + 4, heart_y - 4), (heart_x + 8, heart_y + 2)], fill=(255, 75, 105, 230))
 
-        file_path = output_dir / f"reminding_{frame_idx}.png"
-        img.save(file_path)
         frames.append(img)
 
-    frames[0].save(output_dir / "reminding.gif", save_all=True, append_images=frames[1:], duration=120, loop=0, transparency=0, disposal=2)
+    save_animation(frames, output_dir, "reminding", 120)
 
 
 def generate_all_assets():
