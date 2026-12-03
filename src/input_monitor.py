@@ -1,7 +1,9 @@
 """
 输入检测模块：后台监听键盘与鼠标操作
-使用 pynput 在子线程中安全监听输入时间戳，避免 UI 阻塞
+使用 pynput 在子线程中安全监听输入时间戳，避免 UI 阻塞；
+优化高频防抖逻辑，记录精确输入时间戳，兼容不同桌面环境并优雅容错。
 """
+import os
 import time
 import threading
 from typing import Callable, Optional
@@ -11,6 +13,7 @@ from pynput import mouse, keyboard
 class InputMonitor:
     def __init__(self, on_activity: Optional[Callable[[float], None]] = None):
         self.last_activity_time = time.time()
+        self.last_callback_time = 0.0
         self.on_activity = on_activity
         self._running = False
         self._lock = threading.Lock()
@@ -20,14 +23,16 @@ class InputMonitor:
 
     def _record_activity(self):
         now = time.time()
-        with self._lock:
-            prev = self.last_activity_time
-            self.last_activity_time = now
-            # 过滤超高频事件抖动（0.2 秒内不重复上报回调以降低 CPU 开销）
-            if now - prev < 0.2:
-                return
+        should_invoke_callback = False
 
-        if self.on_activity:
+        with self._lock:
+            self.last_activity_time = now
+            # 回调防抖：0.3 秒内最多触发一次外部回调，避免频繁抢占 CPU
+            if self.on_activity and (now - self.last_callback_time >= 0.3):
+                self.last_callback_time = now
+                should_invoke_callback = True
+
+        if should_invoke_callback and self.on_activity:
             try:
                 self.on_activity(now)
             except Exception:
@@ -50,6 +55,11 @@ class InputMonitor:
             return
         self._running = True
         self.last_activity_time = time.time()
+
+        # 检测环境
+        session_type = os.environ.get("XDG_SESSION_TYPE", "").lower()
+        if "wayland" in session_type:
+            print("[InputMonitor] 提示：当前检测到 Wayland 桌面，如全局按键监听受限，建议在 X11 环境或配置相应权限。")
 
         try:
             self._mouse_listener = mouse.Listener(
@@ -90,4 +100,4 @@ class InputMonitor:
     def get_idle_seconds(self) -> float:
         """获取距离最近一次操作过去的秒数"""
         with self._lock:
-            return time.time() - self.last_activity_time
+            return max(0.0, time.time() - self.last_activity_time)

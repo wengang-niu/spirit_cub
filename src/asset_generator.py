@@ -1,329 +1,457 @@
 """
 精细小熊猫像素/矢量逐帧图像生成器
-生成4种状态：
-1. idle: 待机（小熊猫坐着眨眼、毛茸茸尾巴摇摆）
-2. working: 工作（小熊猫面前有一台小笔记本电脑，小爪子在键盘上快速敲击，冒灵感小火花）
-3. resting: 休息/睡觉（趴在树枝或垫子上，闭眼打呼噜，冒呼吸泡泡 'Zzz'）
-4. reminding: 提醒（站起来双手挥动或举着水杯，头顶有提醒感叹号或爱心）
+支持 4x 超采样（Supersampling）渲染 + Lanczos 平滑下采样，消除边缘像素毛边和锯齿。
+
+生成5种状态：
+1. idle: 待机（小熊猫坐着眨眼、毛茸茸尾巴摇摆、耳朵微微颤动）
+2. working: 工作（小熊猫面前有一台发光笔记本电脑，小爪子在键盘上快速敲击，打字灵感火花飞舞）
+3. resting: 休息/睡觉（趴着闭眼打呼噜，胸腹呼吸起伏，冒呼吸泡泡 'Zzz' 并破裂）
+4. reminding: 提醒（欢快站立跳跃挥手、举起热气腾腾的水杯、头顶冒爱心提示）
+5. petted: 抚摸/互动（眯眼害羞脸红、两耳扑棱、心花怒放，被点击时的交互动作）
 """
 import math
 from pathlib import Path
 from PIL import Image, ImageDraw
 
-WIDTH = 128
-HEIGHT = 128
+# 基础显示尺寸与超采样放大倍数
+BASE_WIDTH = 128
+BASE_HEIGHT = 128
+SCALE = 4  # 4x 超采样，在高分画布 512x512 绘制，再高保真 Lanczos 缩放到 128x128
+WIDTH = BASE_WIDTH * SCALE
+HEIGHT = BASE_HEIGHT * SCALE
 
-# 经典小熊猫（Red Panda）配色
-COLOR_FUR_RED = (212, 75, 41, 255)         # 暖红褐毛皮
-COLOR_FUR_DARK_RED = (175, 52, 26, 255)    # 阴影红褐
-COLOR_FUR_WHITE = (248, 245, 238, 255)     # 白腮白眉
-COLOR_FUR_BLACK = (42, 36, 34, 255)        # 腹部与四肢深黑褐
-COLOR_EAR_INNER = (245, 240, 235, 255)     # 耳朵白色内绒
-COLOR_NOSE = (30, 25, 25, 255)             # 鼻头
+# 经典小熊猫（Red Panda）精心配色表
+COLOR_FUR_RED = (218, 78, 42, 255)         # 暖红褐毛皮
+COLOR_FUR_DARK_RED = (168, 50, 24, 255)    # 阴影深红褐
+COLOR_FUR_WHITE = (250, 248, 242, 255)     # 白腮白眉白耳绒
+COLOR_FUR_BLACK = (42, 36, 35, 255)        # 腹部与四肢深黑褐
+COLOR_EAR_INNER = (248, 242, 236, 255)     # 耳朵内部白色蓬松软毛
+COLOR_NOSE = (28, 22, 22, 255)             # 小鼻头
 COLOR_EYE = (32, 24, 22, 255)              # 眼珠
-COLOR_CHEEK_PINK = (255, 160, 160, 220)    # 腮红
-COLOR_TAIL_STRIPE = (245, 175, 110, 255)   # 尾巴浅色环纹
-COLOR_LAPTOP = (70, 75, 85, 255)           # 笔记本外壳
-COLOR_SCREEN = (130, 210, 255, 255)        # 屏幕微光
-COLOR_CUP = (100, 200, 180, 255)           # 茶杯/水杯颜色
+COLOR_CHEEK_PINK = (255, 145, 155, 210)    # 元气粉红腮红
+COLOR_TAIL_STRIPE = (248, 180, 115, 255)   # 尾巴标志性浅金环纹
+COLOR_LAPTOP = (65, 70, 80, 255)           # 笔记本外壳金属灰
+COLOR_SCREEN = (135, 215, 255, 255)        # 屏幕微光浅蓝
+COLOR_CUP = (95, 195, 175, 255)            # 薄荷绿马克水杯
+
+
+def S(val: float) -> float:
+    """坐标及尺寸等比放大辅助函数"""
+    return val * SCALE
 
 
 def create_canvas():
     return Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
 
 
-def save_animation(frames, output_dir: Path, name: str, duration_ms: int):
-    """保存逐帧 PNG 并合成循环 GIF"""
-    for i, frame in enumerate(frames):
-        frame.save(output_dir / f"{name}_{i}.png")
-    frames[0].save(
+def downsample_and_save(high_frames, output_dir: Path, name: str, duration_ms: int):
+    """高质量 Lanczos 缩小为 128x128 并保存逐帧 PNG 与严格透明通道的 GIF"""
+    low_frames = []
+    p_frames = []
+
+    for i, frame in enumerate(high_frames):
+        # 使用最高质量 Lanczos 抗锯齿重采样
+        resized = frame.resize((BASE_WIDTH, BASE_HEIGHT), Image.Resampling.LANCZOS)
+        low_frames.append(resized)
+        resized.save(output_dir / f"{name}_{i}.png")
+
+        # 处理 GIF 调色板与透明度：保留 255 色，索引用 255 作为全透明通道
+        alpha = resized.getchannel("A")
+        rgb = resized.convert("RGB")
+        p_frame = rgb.quantize(colors=255)
+        # 将原图透明区域设为索引 255
+        mask = Image.eval(alpha, lambda a: 255 if a < 128 else 0)
+        p_frame.paste(255, mask)
+        p_frame.info["transparency"] = 255
+        p_frame.info["duration"] = duration_ms
+        p_frame.info["disposal"] = 2
+        p_frames.append(p_frame)
+
+    # 导出透明 GIF，每帧均严格保留 transparency=255 与 disposal=2
+    p_frames[0].save(
         output_dir / f"{name}.gif",
-        save_all=True, append_images=frames[1:],
-        duration=duration_ms, loop=0, transparency=0, disposal=2,
+        save_all=True,
+        append_images=p_frames[1:],
+        duration=duration_ms,
+        loop=0,
+        transparency=255,
+        disposal=2,
     )
 
 
-def draw_red_panda_tail(draw, base_x, base_y, swing_angle, length=46, thickness=18):
-    """绘制小熊猫标志性蓬松九节环纹尾巴"""
-    # 模拟弯曲尾巴
+def draw_red_panda_tail(draw, base_x, base_y, swing_angle, length=48, thickness=20):
+    """绘制小熊猫标志性蓬松九节环纹大尾巴"""
     rad = math.radians(swing_angle)
-    tip_x = base_x + math.sin(rad) * length
-    tip_y = base_y - math.cos(rad) * (length * 0.7)
+    tip_x = S(base_x) + math.sin(rad) * S(length)
+    tip_y = S(base_y) - math.cos(rad) * S(length * 0.72)
 
-    # 绘制蓬松多边形/椭圆模拟尾巴
-    segments = 6
+    segments = 7
     for i in range(1, segments + 1):
         t = i / segments
-        curr_x = base_x + (tip_x - base_x) * t + math.sin(t * math.pi) * 8
-        curr_y = base_y + (tip_y - base_y) * t
-        radius = thickness * (0.8 + 0.4 * math.sin(t * math.pi))
+        curr_x = S(base_x) + (tip_x - S(base_x)) * t + math.sin(t * math.pi) * S(8)
+        curr_y = S(base_y) + (tip_y - S(base_y)) * t
+        radius = S(thickness) * (0.8 + 0.45 * math.sin(t * math.pi))
 
-        color = COLOR_FUR_RED if i % 2 else COLOR_TAIL_STRIPE
+        color = COLOR_FUR_RED if (i % 2 == 1) else COLOR_TAIL_STRIPE
         if i == segments:
             color = COLOR_FUR_DARK_RED
 
         draw.ellipse([curr_x - radius/2, curr_y - radius/2, curr_x + radius/2, curr_y + radius/2], fill=color)
 
 
-def draw_red_panda_head(draw, cx, cy, blink=False, mouth="smile"):
-    """绘制小熊猫头部（包含大耳、白色眉斑与腮毛）"""
-    # 左耳
-    draw.polygon([(cx - 32, cy - 8), (cx - 24, cy - 32), (cx - 8, cy - 20)], fill=COLOR_FUR_RED)
-    draw.polygon([(cx - 28, cy - 9), (cx - 23, cy - 27), (cx - 12, cy - 19)], fill=COLOR_EAR_INNER)
-    # 右耳
-    draw.polygon([(cx + 32, cy - 8), (cx + 24, cy - 32), (cx + 8, cy - 20)], fill=COLOR_FUR_RED)
-    draw.polygon([(cx + 28, cy - 9), (cx + 23, cy - 27), (cx + 12, cy - 19)], fill=COLOR_EAR_INNER)
+def draw_red_panda_head(draw, cx, cy, blink=False, mouth="smile", eye_sparkle=True, ear_wiggle=0):
+    """绘制细腻的小熊猫头部（包含大耳、白色眉斑、立体腮毛与萌脸）"""
+    scx, scy = S(cx), S(cy)
+    wiggle = S(ear_wiggle)
 
-    # 头部主轮廓（稍扁圆，胖乎乎）
-    head_box = [cx - 32, cy - 18, cx + 32, cy + 26]
+    # 1. 左耳与右耳（外红内白绒）
+    draw.polygon([(scx - S(33), scy - S(8) + wiggle),
+                  (scx - S(25), scy - S(33) + wiggle),
+                  (scx - S(8), scy - S(20))], fill=COLOR_FUR_RED)
+    draw.polygon([(scx - S(29), scy - S(9) + wiggle),
+                  (scx - S(24), scy - S(28) + wiggle),
+                  (scx - S(12), scy - S(19))], fill=COLOR_EAR_INNER)
+
+    draw.polygon([(scx + S(33), scy - S(8) - wiggle),
+                  (scx + S(25), scy - S(33) - wiggle),
+                  (scx + S(8), scy - S(20))], fill=COLOR_FUR_RED)
+    draw.polygon([(scx + S(29), scy - S(9) - wiggle),
+                  (scx + S(24), scy - S(28) - wiggle),
+                  (scx + S(12), scy - S(19))], fill=COLOR_EAR_INNER)
+
+    # 2. 头部主体轮廓（稍扁圆，胖乎乎有肉感）
+    head_box = [scx - S(33), scy - S(19), scx + S(33), scy + S(27)]
     draw.ellipse(head_box, fill=COLOR_FUR_RED)
 
-    # 白色面颊两侧与白眉毛斑纹（小熊猫标志特征）
-    # 左腮白毛
-    draw.polygon([(cx - 32, cy + 5), (cx - 16, cy + 24), (cx - 6, cy + 10)], fill=COLOR_FUR_WHITE)
-    # 右腮白毛
-    draw.polygon([(cx + 32, cy + 5), (cx + 16, cy + 24), (cx + 6, cy + 10)], fill=COLOR_FUR_WHITE)
+    # 3. 白色面颊毛（两侧各两片飞扬的白毛，小熊猫标志）
+    draw.polygon([(scx - S(33), scy + S(4)),
+                  (scx - S(16), scy + S(25)),
+                  (scx - S(7), scy + S(11))], fill=COLOR_FUR_WHITE)
+    draw.polygon([(scx + S(33), scy + S(4)),
+                  (scx + S(16), scy + S(25)),
+                  (scx + S(7), scy + S(11))], fill=COLOR_FUR_WHITE)
 
-    # 白眉斑
-    draw.ellipse([cx - 16, cy - 10, cx - 8, cy - 4], fill=COLOR_FUR_WHITE)
-    draw.ellipse([cx + 8, cy - 10, cx + 16, cy - 4], fill=COLOR_FUR_WHITE)
+    # 4. 白眉斑
+    draw.ellipse([scx - S(17), scy - S(10), scx - S(8), scy - S(3)], fill=COLOR_FUR_WHITE)
+    draw.ellipse([scx + S(8), scy - S(10), scx + S(17), scy - S(3)], fill=COLOR_FUR_WHITE)
 
-    # 嘴鼻区域浅白色弧
-    draw.ellipse([cx - 12, cy + 4, cx + 12, cy + 20], fill=COLOR_FUR_WHITE)
+    # 5. 嘴鼻吻部白色浅弧
+    draw.ellipse([scx - S(13), scy + S(4), scx + S(13), scy + S(21)], fill=COLOR_FUR_WHITE)
 
-    # 鼻子
-    draw.polygon([(cx - 4, cy + 8), (cx + 4, cy + 8), (cx, cy + 12)], fill=COLOR_NOSE)
+    # 6. 小黑鼻头
+    draw.polygon([(scx - S(4.5), scy + S(8)),
+                  (scx + S(4.5), scy + S(8)),
+                  (scx, scy + S(12.5))], fill=COLOR_NOSE)
 
-    # 眼睛
+    # 7. 眼睛
     if blink:
-        # 闭眼弯线
-        draw.arc([cx - 17, cy - 2, cx - 7, cy + 6], start=0, end=180, fill=COLOR_EYE, width=2)
-        draw.arc([cx + 7, cy - 2, cx + 17, cy + 6], start=0, end=180, fill=COLOR_EYE, width=2)
+        # 愉快的闭眼弧线 (弯弯笑眼)
+        draw.arc([scx - S(17), scy - S(4), scx - S(7), scy + S(5)], start=0, end=180, fill=COLOR_EYE, width=int(S(2.4)))
+        draw.arc([scx + S(7), scy - S(4), scx + S(17), scy + S(5)], start=0, end=180, fill=COLOR_EYE, width=int(S(2.4)))
     else:
-        # 睁大明亮眼睛
-        draw.ellipse([cx - 16, cy - 3, cx - 8, cy + 5], fill=COLOR_EYE)
-        draw.ellipse([cx + 8, cy - 3, cx + 16, cy + 5], fill=COLOR_EYE)
-        # 高光点
-        draw.ellipse([cx - 14, cy - 2, cx - 11, cy + 1], fill=(255, 255, 255, 255))
-        draw.ellipse([cx + 10, cy - 2, cx + 13, cy + 1], fill=(255, 255, 255, 255))
+        # 大圆水汪汪黑眼睛
+        draw.ellipse([scx - S(16.5), scy - S(4), scx - S(7.5), scy + S(5)], fill=COLOR_EYE)
+        draw.ellipse([scx + S(7.5), scy - S(4), scx + S(16.5), scy + S(5)], fill=COLOR_EYE)
+        if eye_sparkle:
+            # 灵动高光
+            draw.ellipse([scx - S(14.5), scy - S(3), scx - S(10.5), scy + S(1)], fill=(255, 255, 255, 255))
+            draw.ellipse([scx + S(9.5), scy - S(3), scx + S(13.5), scy + S(1)], fill=(255, 255, 255, 255))
+            # 小次高光
+            draw.ellipse([scx - S(11), scy + S(1.5), scx - S(9), scy + S(3.5)], fill=(255, 255, 255, 200))
+            draw.ellipse([scx + S(13), scy + S(1.5), scx + S(15), scy + S(3.5)], fill=(255, 255, 255, 200))
 
-    # 腮红
-    draw.ellipse([cx - 24, cy + 6, cx - 15, cy + 12], fill=COLOR_CHEEK_PINK)
-    draw.ellipse([cx + 15, cy + 6, cx + 24, cy + 12], fill=COLOR_CHEEK_PINK)
+    # 8. 腮红
+    draw.ellipse([scx - S(25), scy + S(6), scx - S(15), scy + S(13)], fill=COLOR_CHEEK_PINK)
+    draw.ellipse([scx + S(15), scy + S(6), scx + S(25), scy + S(13)], fill=COLOR_CHEEK_PINK)
 
-    # 嘴巴
+    # 9. 嘴巴
     if mouth == "smile":
-        draw.arc([cx - 6, cy + 10, cx, cy + 17], start=0, end=180, fill=COLOR_NOSE, width=2)
-        draw.arc([cx, cy + 10, cx + 6, cy + 17], start=0, end=180, fill=COLOR_NOSE, width=2)
+        draw.arc([scx - S(6.5), scy + S(10), scx, scy + S(17)], start=0, end=180, fill=COLOR_NOSE, width=int(S(2)))
+        draw.arc([scx, scy + S(10), scx + S(6.5), scy + S(17)], start=0, end=180, fill=COLOR_NOSE, width=int(S(2)))
     elif mouth == "open":
-        draw.ellipse([cx - 4, cy + 13, cx + 4, cy + 19], fill=(210, 60, 60, 255))
+        draw.ellipse([scx - S(4.5), scy + S(12.5), scx + S(4.5), scy + S(19.5)], fill=(215, 65, 65, 255))
+        draw.ellipse([scx - S(3), scy + S(15.5), scx + S(3), scy + S(19)], fill=(255, 140, 140, 255))
+    elif mouth == "kiss":
+        draw.ellipse([scx - S(2.5), scy + S(12), scx + S(2.5), scy + S(16)], fill=COLOR_NOSE)
 
 
 def generate_idle_frames(output_dir: Path):
-    """生成 8 帧待机动画"""
+    """生成 8 帧平滑待机动画（眨眼、呼吸微动、毛茸茸尾巴摇摆、耳朵颤动）"""
     frames = []
     for frame_idx in range(8):
         img = create_canvas()
         draw = ImageDraw.Draw(img)
 
-        # 呼吸微动 offset
-        breath_y = int(math.sin(frame_idx * math.pi / 4) * 2)
-        tail_angle = 35 + math.sin(frame_idx * math.pi / 4) * 15
+        phase = frame_idx * math.pi / 4
+        breath_y = math.sin(phase) * 2.2
+        tail_angle = 36 + math.sin(phase) * 16
+        ear_wiggle = math.sin(phase * 2) * 1.2 if frame_idx in [1, 2] else 0
 
-        # 1. 尾巴
+        # 1. 蓬松尾巴
         draw_red_panda_tail(draw, base_x=86, base_y=98 + breath_y, swing_angle=tail_angle)
 
-        # 2. 身体 (坐姿)
-        draw.ellipse([42, 60 + breath_y, 86, 110 + breath_y], fill=COLOR_FUR_RED)
-        # 黑褐色胸腹
-        draw.ellipse([50, 72 + breath_y, 78, 108 + breath_y], fill=COLOR_FUR_BLACK)
+        # 2. 身体坐姿 (暖红背、黑褐胸肚)
+        body_top = S(60 + breath_y)
+        body_bottom = S(111 + breath_y)
+        draw.ellipse([S(41), body_top, S(87), body_bottom], fill=COLOR_FUR_RED)
+        draw.ellipse([S(49), S(72 + breath_y), S(79), S(109 + breath_y)], fill=COLOR_FUR_BLACK)
 
-        # 3. 后爪底掌
-        draw.ellipse([34, 96, 52, 114], fill=COLOR_FUR_BLACK)
-        draw.ellipse([76, 96, 94, 114], fill=COLOR_FUR_BLACK)
+        # 3. 稳稳坐地的小脚掌
+        draw.ellipse([S(33), S(96), S(52), S(115)], fill=COLOR_FUR_BLACK)
+        draw.ellipse([S(76), S(96), S(95), S(115)], fill=COLOR_FUR_BLACK)
 
-        # 4. 前爪搭在肚子前
-        draw.ellipse([50, 84 + breath_y, 62, 98 + breath_y], fill=COLOR_FUR_BLACK)
-        draw.ellipse([66, 84 + breath_y, 78, 98 + breath_y], fill=COLOR_FUR_BLACK)
+        # 4. 前爪搭在胸口肚子前
+        draw.ellipse([S(49), S(84 + breath_y), S(62), S(99 + breath_y)], fill=COLOR_FUR_BLACK)
+        draw.ellipse([S(66), S(84 + breath_y), S(79), S(99 + breath_y)], fill=COLOR_FUR_BLACK)
 
-        # 5. 头部 (第4、5帧眨眼)
+        # 5. 头部 (第3、4帧眨眼)
         blink = (frame_idx in [3, 4])
-        draw_red_panda_head(draw, cx=64, cy=46 + breath_y, blink=blink, mouth="smile")
+        draw_red_panda_head(draw, cx=64, cy=46 + breath_y, blink=blink, mouth="smile", ear_wiggle=ear_wiggle)
 
         frames.append(img)
 
-    save_animation(frames, output_dir, "idle", 130)
+    downsample_and_save(frames, output_dir, "idle", 130)
 
 
 def generate_working_frames(output_dir: Path):
-    """生成 8 帧工作打字动画（专注、小爪子敲打小键盘、笔记本发光）"""
+    """生成 8 帧专注敲键盘打字动画（爪子敲击、屏幕微光、火花与灵感飘动）"""
     frames = []
     for frame_idx in range(8):
         img = create_canvas()
         draw = ImageDraw.Draw(img)
 
-        # 身体微幅前倾震动模拟专注
-        jitter_y = (frame_idx % 2) * 2
-        tail_angle = 45 + (frame_idx % 4) * 4
+        jitter_y = (frame_idx % 2) * 1.8
+        tail_angle = 46 + (frame_idx % 4) * 5
 
         # 1. 尾巴
         draw_red_panda_tail(draw, base_x=88, base_y=96, swing_angle=tail_angle)
 
         # 2. 身体
-        draw.ellipse([42, 62 + jitter_y, 86, 110], fill=COLOR_FUR_RED)
-        draw.ellipse([52, 74 + jitter_y, 76, 108], fill=COLOR_FUR_BLACK)
+        draw.ellipse([S(42), S(62 + jitter_y), S(86), S(111)], fill=COLOR_FUR_RED)
+        draw.ellipse([S(51), S(73 + jitter_y), S(77), S(109)], fill=COLOR_FUR_BLACK)
 
-        # 3. 头部（稍低头专注，嘴角微笑）
-        draw_red_panda_head(draw, cx=64, cy=46 + jitter_y, blink=False, mouth="smile")
+        # 3. 头部（稍前倾专注，微光反射）
+        draw_red_panda_head(draw, cx=64, cy=46 + jitter_y, blink=False, mouth="smile", eye_sparkle=True)
 
-        # 4. 笔记本电脑
-        # 屏幕
-        draw.polygon([(46, 78), (82, 78), (86, 98), (42, 98)], fill=COLOR_LAPTOP)
-        draw.polygon([(49, 81), (79, 81), (82, 95), (46, 95)], fill=COLOR_SCREEN)
-        # 屏幕小光标/代码行
-        draw.line([(52, 85), (66, 85)], fill=(255, 255, 255, 200), width=1)
-        draw.line([(52, 89), (72, 89)], fill=(255, 255, 255, 200), width=1)
+        # 4. 笔记本电脑 (立体开合角度与屏幕发光)
+        # 屏幕外壳与显示面
+        draw.polygon([(S(45), S(77)), (S(83), S(77)), (S(87), S(98)), (S(41), S(98))], fill=COLOR_LAPTOP)
+        draw.polygon([(S(48), S(80)), (S(80), S(80)), (S(83), S(95)), (S(45), S(95))], fill=COLOR_SCREEN)
+
+        # 屏幕微光中跳动的代码行
+        line_color = (255, 255, 255, 220)
+        draw.line([(S(51), S(84)), (S(67), S(84))], fill=line_color, width=int(S(1.5)))
+        draw.line([(S(51), S(88)), (S(74), S(88))], fill=line_color, width=int(S(1.5)))
+        draw.line([(S(51), S(92)), (S(62), S(92))], fill=line_color, width=int(S(1.5)))
 
         # 键盘底座
-        draw.polygon([(36, 102), (92, 102), (98, 114), (30, 114)], fill=(50, 55, 65, 255))
+        draw.polygon([(S(35), S(101)), (S(93), S(101)), (S(99), S(115)), (S(29), S(115))], fill=(48, 52, 60, 255))
+        # 触摸板微反光
+        draw.polygon([(S(58), S(108)), (S(70), S(108)), (S(71), S(113)), (S(57), S(113))], fill=(75, 80, 92, 255))
 
-        # 5. 前爪快速交替打字动效
+        # 5. 前爪飞快交替敲击按键
         left_tap = (frame_idx % 2 == 0)
-        paw_l_y = 94 if left_tap else 98
-        paw_r_y = 98 if left_tap else 94
-        draw.ellipse([44, paw_l_y, 56, paw_l_y + 10], fill=COLOR_FUR_BLACK)
-        draw.ellipse([72, paw_r_y, 84, paw_r_y + 10], fill=COLOR_FUR_BLACK)
+        paw_l_y = 93 if left_tap else 97
+        paw_r_y = 97 if left_tap else 93
+        draw.ellipse([S(43), S(paw_l_y), S(56), S(paw_l_y + 11)], fill=COLOR_FUR_BLACK)
+        draw.ellipse([S(72), S(paw_r_y), S(85), S(paw_r_y + 11)], fill=COLOR_FUR_BLACK)
 
-        # 6. 打字火花/音符飘动效果
+        # 6. 敲击火花与打字灵感星光
         sparkle_phase = frame_idx % 4
-        sparkle_x = 34 + sparkle_phase * 16
-        sparkle_y = 40 - sparkle_phase * 3
-        draw.ellipse([sparkle_x, sparkle_y, sparkle_x + 3, sparkle_y + 3], fill=(255, 230, 100, 220))
+        sp_x = S(32 + sparkle_phase * 17)
+        sp_y = S(42 - sparkle_phase * 3.5)
+        draw.ellipse([sp_x, sp_y, sp_x + S(3.5), sp_y + S(3.5)], fill=(255, 235, 90, 230))
+        # 额外的小星星
+        sp2_x = S(88 - sparkle_phase * 12)
+        sp2_y = S(38 - sparkle_phase * 2)
+        draw.ellipse([sp2_x, sp2_y, sp2_x + S(2.5), sp2_y + S(2.5)], fill=(120, 220, 255, 210))
 
         frames.append(img)
 
-    save_animation(frames, output_dir, "working", 110)
+    downsample_and_save(frames, output_dir, "working", 110)
 
 
 def generate_resting_frames(output_dir: Path):
-    """生成 8 帧睡眠休息动画（趴着睡觉，呼吸起伏，冒 Zzz 气泡）"""
+    """生成 8 帧熟睡安息动画（趴卧姿势、胸腹均匀呼吸、大尾巴盖在身上、冒泡泡 Zzz）"""
     frames = []
     for frame_idx in range(8):
         img = create_canvas()
         draw = ImageDraw.Draw(img)
 
-        # 慢速均匀深呼吸 (8帧周期)
-        breath = math.sin(frame_idx * math.pi / 4)
-        breath_scale = breath * 3
+        # 均匀深沉呼吸 (周期 8 帧)
+        breath_scale = math.sin(frame_idx * math.pi / 4) * 3.5
 
-        # 1. 身体（横卧姿势）
-        body_y = 72 - int(breath_scale * 0.5)
-        draw.ellipse([30, body_y, 98, 114], fill=COLOR_FUR_RED)
-        draw.ellipse([44, body_y + 12, 88, 112], fill=COLOR_FUR_DARK_RED)
+        # 1. 身体横卧
+        body_y = S(71 - breath_scale * 0.4)
+        draw.ellipse([S(29), body_y, S(99), S(115)], fill=COLOR_FUR_RED)
+        draw.ellipse([S(43), body_y + S(12), S(89), S(113)], fill=COLOR_FUR_DARK_RED)
 
-        # 2. 尾巴软软盖在身上
-        tail_phase = math.sin(frame_idx * math.pi / 4) * 4
-        draw_red_panda_tail(draw, base_x=85, base_y=95, swing_angle=-60 + tail_phase, length=44, thickness=16)
+        # 2. 尾巴如毛毯般软软抱盖在身上
+        tail_phase = math.sin(frame_idx * math.pi / 4) * 5
+        draw_red_panda_tail(draw, base_x=86, base_y=95, swing_angle=-62 + tail_phase, length=46, thickness=17)
 
-        # 3. 头枕在前爪上（偏左侧横卧）
-        head_cx = 44
+        # 3. 头部侧卧枕在爪爪上
+        head_cx = 43
         head_cy = 76
-        # 左耳、右耳
-        draw.polygon([(head_cx - 18, head_cy - 16), (head_cx - 10, head_cy - 30), (head_cx, head_cy - 18)], fill=COLOR_FUR_RED)
-        draw.polygon([(head_cx + 10, head_cy - 18), (head_cx + 20, head_cy - 30), (head_cx + 28, head_cy - 16)], fill=COLOR_FUR_RED)
-        draw.polygon([(head_cx - 14, head_cy - 17), (head_cx - 9, head_cy - 26), (head_cx - 2, head_cy - 18)], fill=COLOR_EAR_INNER)
-        draw.polygon([(head_cx + 12, head_cy - 18), (head_cx + 18, head_cy - 26), (head_cx + 24, head_cy - 17)], fill=COLOR_EAR_INNER)
+        shcx, shcy = S(head_cx), S(head_cy)
 
-        # 脑袋圆
-        draw.ellipse([head_cx - 22, head_cy - 16, head_cx + 22, head_cy + 16], fill=COLOR_FUR_RED)
-        # 面部白斑
-        draw.ellipse([head_cx - 18, head_cy - 4, head_cx - 6, head_cy + 12], fill=COLOR_FUR_WHITE)
-        draw.ellipse([head_cx + 6, head_cy - 4, head_cx + 18, head_cy + 12], fill=COLOR_FUR_WHITE)
-        draw.ellipse([head_cx - 10, head_cy + 2, head_cx + 10, head_cy + 14], fill=COLOR_FUR_WHITE)
-        # 闭着的安详弯眼
-        draw.arc([head_cx - 14, head_cy - 4, head_cx - 6, head_cy + 4], start=0, end=180, fill=COLOR_EYE, width=2)
-        draw.arc([head_cx + 6, head_cy - 4, head_cx + 14, head_cy + 4], start=0, end=180, fill=COLOR_EYE, width=2)
-        # 鼻头
-        draw.polygon([(head_cx - 3, head_cy + 4), (head_cx + 3, head_cy + 4), (head_cx, head_cy + 7)], fill=COLOR_NOSE)
-        # 熟睡粉腮
-        draw.ellipse([head_cx - 18, head_cy + 2, head_cx - 10, head_cy + 8], fill=COLOR_CHEEK_PINK)
-        draw.ellipse([head_cx + 10, head_cy + 2, head_cx + 18, head_cy + 8], fill=COLOR_CHEEK_PINK)
+        # 双耳
+        draw.polygon([(shcx - S(19), shcy - S(16)), (shcx - S(11), shcy - S(31)), (shcx, shcy - S(18))], fill=COLOR_FUR_RED)
+        draw.polygon([(shcx + S(10), shcy - S(18)), (shcx + S(20), shcy - S(31)), (shcx + S(28), shcy - S(16))], fill=COLOR_FUR_RED)
+        draw.polygon([(shcx - S(15), shcy - S(17)), (shcx - S(10), shcy - S(27)), (shcx - S(2), shcy - S(18))], fill=COLOR_EAR_INNER)
+        draw.polygon([(shcx + S(12), shcy - S(18)), (shcx + S(18), shcy - S(27)), (shcx + S(24), shcy - S(17))], fill=COLOR_EAR_INNER)
 
-        # 4. 熟睡冒出的小泡泡与 "Z z z"
+        # 脑袋
+        draw.ellipse([shcx - S(23), shcy - S(17), shcx + S(23), shcy + S(17)], fill=COLOR_FUR_RED)
+        # 面部白腮与斑纹
+        draw.ellipse([shcx - S(19), shcy - S(4), shcx - S(6), shcy + S(13)], fill=COLOR_FUR_WHITE)
+        draw.ellipse([shcx + S(6), shcy - S(4), shcx + S(19), shcy + S(13)], fill=COLOR_FUR_WHITE)
+        draw.ellipse([shcx - S(11), shcy + S(2), shcx + S(11), shcy + S(15)], fill=COLOR_FUR_WHITE)
+
+        # 安详闭着的弯弯眼睫毛
+        draw.arc([shcx - S(15), shcy - S(4), shcx - S(6), shcy + S(4)], start=0, end=180, fill=COLOR_EYE, width=int(S(2.2)))
+        draw.arc([shcx + S(6), shcy - S(4), shcx + S(15), shcy + S(4)], start=0, end=180, fill=COLOR_EYE, width=int(S(2.2)))
+
+        # 鼻子与红扑扑睡腮
+        draw.polygon([(shcx - S(3), shcy + S(4)), (shcx + S(3), shcy + S(4)), (shcx, shcy + S(7.5))], fill=COLOR_NOSE)
+        draw.ellipse([shcx - S(19), shcy + S(2), shcx - S(10), shcy + S(9)], fill=COLOR_CHEEK_PINK)
+        draw.ellipse([shcx + S(10), shcy + S(2), shcx + S(19), shcy + S(9)], fill=COLOR_CHEEK_PINK)
+
+        # 4. 熟睡呼吸冒泡泡与 "Z z z"
         bubble_step = frame_idx
-        b_x = 76 + bubble_step * 2
-        b_y = 52 - bubble_step * 3
-        # 随呼气膨胀与漂浮的小泡泡
-        bubble_size = 4 + (bubble_step % 4) * 2
-        draw.ellipse([b_x, b_y, b_x + bubble_size, b_y + bubble_size], outline=(150, 200, 255, 230), width=1)
-        # 高光点
-        draw.point((b_x + 1, b_y + 1), fill=(255, 255, 255, 230))
+        bx = S(74 + bubble_step * 2.2)
+        by = S(50 - bubble_step * 3.2)
+        bsize = S(4.5 + (bubble_step % 4) * 2.2)
+
+        # 泡泡透明感轮廓与高光
+        draw.ellipse([bx, by, bx + bsize, by + bsize], outline=(140, 200, 255, 235), width=int(S(1.6)))
+        draw.ellipse([bx + S(1), by + S(1), bx + S(2.5), by + S(2.5)], fill=(255, 255, 255, 240))
+
+        # 小 "Z" 字符漂浮
+        if frame_idx >= 3:
+            zx = S(85 + (frame_idx - 3) * 3)
+            zy = S(32 - (frame_idx - 3) * 4)
+            draw.line([(zx, zy), (zx + S(6), zy)], fill=(120, 180, 245, 220), width=int(S(1.8)))
+            draw.line([(zx + S(6), zy), (zx, zy + S(7))], fill=(120, 180, 245, 220), width=int(S(1.8)))
+            draw.line([(zx, zy + S(7)), (zx + S(6), zy + S(7))], fill=(120, 180, 245, 220), width=int(S(1.8)))
 
         frames.append(img)
 
-    save_animation(frames, output_dir, "resting", 180)
+    downsample_and_save(frames, output_dir, "resting", 180)
 
 
 def generate_reminding_frames(output_dir: Path):
-    """生成 8 帧提醒休息动画（小熊猫跳动招手、举水杯提醒休息、头顶小心心）"""
+    """生成 8 帧提醒休息动画（欢快站立跳跃招手、右手高举水杯冒热气、头顶爱心闪亮）"""
     frames = []
     for frame_idx in range(8):
         img = create_canvas()
         draw = ImageDraw.Draw(img)
 
-        # 站立招手与跳跃动感
-        jump_y = int(abs(math.sin(frame_idx * math.pi / 4)) * 8)
+        # 欢快轻跃垂直位移
+        jump_y = abs(math.sin(frame_idx * math.pi / 4)) * 9
 
-        # 1. 欢快甩尾
-        draw_red_panda_tail(draw, base_x=86, base_y=94 - jump_y, swing_angle=55 + math.sin(frame_idx * math.pi / 2) * 20)
+        # 1. 欢快晃尾巴
+        draw_red_panda_tail(draw, base_x=86, base_y=94 - jump_y,
+                            swing_angle=56 + math.sin(frame_idx * math.pi / 2) * 22)
 
-        # 2. 站立挺拔身体
-        draw.ellipse([42, 54 - jump_y, 86, 108 - jump_y], fill=COLOR_FUR_RED)
-        draw.ellipse([50, 68 - jump_y, 78, 106 - jump_y], fill=COLOR_FUR_BLACK)
+        # 2. 挺拔站立身体
+        draw.ellipse([S(41), S(53 - jump_y), S(87), S(109 - jump_y)], fill=COLOR_FUR_RED)
+        draw.ellipse([S(49), S(67 - jump_y), S(79), S(107 - jump_y)], fill=COLOR_FUR_BLACK)
 
-        # 3. 脚掌
-        draw.ellipse([40, 104 - jump_y, 56, 118 - jump_y], fill=COLOR_FUR_BLACK)
-        draw.ellipse([72, 104 - jump_y, 88, 118 - jump_y], fill=COLOR_FUR_BLACK)
+        # 3. 双脚落地支撑
+        draw.ellipse([S(39), S(103 - jump_y), S(57), S(119 - jump_y)], fill=COLOR_FUR_BLACK)
+        draw.ellipse([S(71), S(103 - jump_y), S(89), S(119 - jump_y)], fill=COLOR_FUR_BLACK)
 
-        # 4. 双手：右手举起一杯冒热气的水，左手欢快挥舞
-        # 左手挥动
-        wave_y = 52 - jump_y + int(math.sin(frame_idx * math.pi / 2) * 8)
-        draw.ellipse([26, wave_y, 42, wave_y + 14], fill=COLOR_FUR_BLACK)
+        # 4. 双手：左手热情挥舞，右手举着一杯水提醒
+        wave_y = 51 - jump_y + math.sin(frame_idx * math.pi / 2) * 8.5
+        draw.ellipse([S(25), S(wave_y), S(42), S(wave_y + 15)], fill=COLOR_FUR_BLACK)
 
-        # 右手举水杯
-        cup_x, cup_y = 86, 60 - jump_y
-        draw.rectangle([cup_x, cup_y, cup_x + 14, cup_y + 18], fill=COLOR_CUP)
-        draw.arc([cup_x + 10, cup_y + 3, cup_x + 18, cup_y + 13], start=-90, end=90, fill=COLOR_CUP, width=2)
-        # 热气飘飘
-        steam_offset = (frame_idx % 4) * 2
-        draw.arc([cup_x + 3, cup_y - 8 - steam_offset, cup_x + 7, cup_y - 2 - steam_offset], start=180, end=360, fill=(200, 230, 255, 180), width=1)
-        draw.arc([cup_x + 8, cup_y - 12 - steam_offset, cup_x + 12, cup_y - 6 - steam_offset], start=0, end=180, fill=(200, 230, 255, 180), width=1)
-        draw.ellipse([cup_x - 6, cup_y + 6, cup_x + 6, cup_y + 18], fill=COLOR_FUR_BLACK)
+        # 右手水杯
+        cup_x, cup_y = 86, 58 - jump_y
+        draw.rectangle([S(cup_x), S(cup_y), S(cup_x + 15), S(cup_y + 19)], fill=COLOR_CUP)
+        draw.arc([S(cup_x + 10), S(cup_y + 3), S(cup_x + 19), S(cup_y + 14)], start=-90, end=90, fill=COLOR_CUP, width=int(S(2.2)))
 
-        # 5. 兴奋欢呼头部（张嘴大笑）
-        draw_red_panda_head(draw, cx=64, cy=40 - jump_y, blink=False, mouth="open")
+        # 杯中袅袅热气曲线
+        steam_offset = (frame_idx % 4) * 2.5
+        draw.arc([S(cup_x + 2), S(cup_y - 8 - steam_offset), S(cup_x + 7), S(cup_y - 2 - steam_offset)],
+                 start=180, end=360, fill=(180, 225, 255, 200), width=int(S(1.8)))
+        draw.arc([S(cup_x + 8), S(cup_y - 12 - steam_offset), S(cup_x + 13), S(cup_y - 6 - steam_offset)],
+                 start=0, end=180, fill=(180, 225, 255, 200), width=int(S(1.8)))
 
-        # 6. 头顶爱心/感叹号
-        heart_x = 64
-        heart_y = 10 - jump_y
-        # 简易红色爱心
-        draw.polygon([(heart_x, heart_y + 10), (heart_x - 8, heart_y + 2), (heart_x - 4, heart_y - 4), (heart_x, heart_y), (heart_x + 4, heart_y - 4), (heart_x + 8, heart_y + 2)], fill=(255, 75, 105, 230))
+        # 托住水杯的爪子
+        draw.ellipse([S(cup_x - 6), S(cup_y + 6), S(cup_x + 7), S(cup_y + 19)], fill=COLOR_FUR_BLACK)
+
+        # 5. 张大嘴欢笑的头部
+        draw_red_panda_head(draw, cx=64, cy=39 - jump_y, blink=False, mouth="open")
+
+        # 6. 头顶跳动的粉嫩小爱心 / 提醒星
+        hx = S(64)
+        hy = S(11 - jump_y)
+        # 精致平滑爱心
+        draw.polygon([(hx, hy + S(9)),
+                      (hx - S(7.5), hy + S(2)),
+                      (hx - S(4), hy - S(4)),
+                      (hx, hy - S(1)),
+                      (hx + S(4), hy - S(4)),
+                      (hx + S(7.5), hy + S(2))], fill=(255, 75, 110, 235))
 
         frames.append(img)
 
-    save_animation(frames, output_dir, "reminding", 120)
+    downsample_and_save(frames, output_dir, "reminding", 120)
+
+
+def generate_petted_frames(output_dir: Path):
+    """生成 8 帧被抚摸/互动专属动作（眯眼开心脸红、两耳扑棱、心花怒放）"""
+    frames = []
+    for frame_idx in range(8):
+        img = create_canvas()
+        draw = ImageDraw.Draw(img)
+
+        phase = frame_idx * math.pi / 4
+        wiggle_y = math.sin(phase) * 1.5
+        tail_angle = 30 + math.sin(phase * 2) * 25
+        ear_wiggle = math.sin(phase * 3) * 2.5
+
+        # 1. 疯狂摇晃尾巴表示开心
+        draw_red_panda_tail(draw, base_x=86, base_y=98 + wiggle_y, swing_angle=tail_angle)
+
+        # 2. 身体微弯
+        draw.ellipse([S(41), S(61 + wiggle_y), S(87), S(111 + wiggle_y)], fill=COLOR_FUR_RED)
+        draw.ellipse([S(49), S(73 + wiggle_y), S(79), S(109 + wiggle_y)], fill=COLOR_FUR_BLACK)
+
+        # 3. 脚掌
+        draw.ellipse([S(33), S(96), S(52), S(115)], fill=COLOR_FUR_BLACK)
+        draw.ellipse([S(76), S(96), S(95), S(115)], fill=COLOR_FUR_BLACK)
+
+        # 4. 双爪害羞合抱在脸颊下
+        draw.ellipse([S(47), S(78 + wiggle_y), S(61), S(92 + wiggle_y)], fill=COLOR_FUR_BLACK)
+        draw.ellipse([S(67), S(78 + wiggle_y), S(81), S(92 + wiggle_y)], fill=COLOR_FUR_BLACK)
+
+        # 5. 眯眼幸福陶醉的头部
+        draw_red_panda_head(draw, cx=64, cy=46 + wiggle_y, blink=True, mouth="kiss", ear_wiggle=ear_wiggle)
+
+        # 6. 身旁冒出的小萌星与心花
+        if frame_idx % 2 == 0:
+            fx = S(32 + (frame_idx // 2) * 22)
+            fy = S(28 + wiggle_y)
+            draw.ellipse([fx, fy, fx + S(4), fy + S(4)], fill=(255, 180, 200, 220))
+
+        frames.append(img)
+
+    downsample_and_save(frames, output_dir, "petted", 100)
 
 
 def generate_all_assets():
     base_dir = Path(__file__).resolve().parent.parent / "assets"
     base_dir.mkdir(parents=True, exist_ok=True)
 
-    print(f"正在生成精美小熊猫动图素材至: {base_dir}")
+    print(f"🎨 正在以 4x 超采样生成高质量小熊猫动图素材至: {base_dir}")
     generate_idle_frames(base_dir)
     generate_working_frames(base_dir)
     generate_resting_frames(base_dir)
     generate_reminding_frames(base_dir)
-    print("素材生成完毕！")
+    generate_petted_frames(base_dir)
+    print("✅ 全部素材生成完毕（含抗锯齿 Lanczos 优化与专属 petted 互动动效）！")
 
 
 if __name__ == "__main__":
