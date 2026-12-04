@@ -1,75 +1,151 @@
 # Spirit Cub 🐾 桌面小熊猫
 
-常驻桌面的小熊猫宠物：后台感知键盘鼠标活动，工作时陪你一起"敲键盘"，久坐 45 分钟提醒你休息。
+> 常驻桌面的小熊猫宠物 — 陪你一起工作，提醒你按时休息
 
-## 功能特性
+小熊猫会安静地待在屏幕角落，感知你的键鼠活动来判断工作状态。工作时陪你"敲键盘"，累了趴下安睡，连续工作太久会跳起来提醒你休息。
 
-- **输入感知**：`pynput` 后台监听键鼠。连续 3 分钟内有任意操作 → 工作状态；超过 3 分钟无操作 → 趴下安睡。
-- **真实时间戳计时**：基于系统绝对时间差推算工作时长，休眠、待机或卡顿不丢步、不失真。
-- **久坐疲劳提醒**：持续工作到达阈值（默认 45 分钟，支持右键偏好自定义），小熊猫切换提醒动画、弹出休息气泡，并支持系统原生桌面通知与提示音。
-- **五种精细动画状态**：
-  - `idle` 待机眨眼、晃尾、抖耳朵
-  - `working` 敲键盘、发光屏幕与灵感火花
-  - `resting` 趴睡呼吸起伏、尾巴抱抱与 Zzz 泡泡
-  - `reminding` 欢快跳跃举水杯、热气腾腾与爱心
-  - `petted` 原地点击抚摸互动、眯眼害羞陶醉与心花怒放
-- **4x 超采样抗锯齿**：逐帧动图经 4x 高清矢量/超采样渲染并以 Lanczos 算法平滑下采样，消除毛边锯齿，萌感拉满。
-- **精致漫画气泡**：自适应指向小三角、`QPropertyAnimation` 平滑淡入淡出、多屏边界自动避障翻转、点击提前关闭。
-- **桌面与托盘交互**：
-  - 手型/抓取光标，支持屏幕边缘自然磁力吸附（Magnetic Snap）
-  - 右键丰富菜单：实时专注统计、模式快速切换、自定义提醒间隔、声音开关
-  - 系统托盘常驻与状态实时同步、托盘气泡通知
-- **用户配置持久化**：支持自动保存至 `~/.config/spirit-cub/config.json`。
+**支持 Linux 和 Windows 10+**
 
-## 依赖
+---
 
-Python 3 + PyQt5 + pynput + Pillow：
+## ✨ 功能一览
+
+| 功能 | 说明 |
+|------|------|
+| 🖱️ 输入感知 | 后台监听键盘鼠标，自动判断你在工作还是离开 |
+| ⏱️ 真实计时 | 基于系统时间差计时，休眠/待机不丢步 |
+| 🔔 久坐提醒 | 连续工作到阈值（默认 45 分钟），弹气泡 + 系统通知 |
+| 🎬 五种动画 | `idle` 待机 / `working` 敲键盘 / `resting` 趴睡 / `reminding` 提醒 / `petted` 被摸 |
+| 🖼️ 高清画质 | 4x 超采样 + Lanczos 抗锯齿，毛茸茸不毛边 |
+| 💬 漫画气泡 | 淡入淡出、自动避障、点击关闭 |
+| 📌 边缘吸附 | 拖到屏幕边缘自动磁力吸附 |
+| 🖱️ 桌面交互 | 左键拖拽/点击互动，右键丰富菜单 |
+| 🔔 系统托盘 | 托盘常驻、状态同步、原生桌面通知 |
+| 💾 配置持久化 | 偏好设置自动保存，下次启动自动恢复 |
+
+---
+
+## 🚀 快速开始
+
+### 1. 安装依赖
+
+**Linux (Ubuntu/Debian)：**
 
 ```bash
 sudo apt install python3 python3-pyqt5 python3-pynput python3-pil
 ```
 
-## 运行
+或使用 pip：
 
 ```bash
-python3 main.py
+pip3 install -r requirements.txt
+```
 
-# 调试模式：时间阈值缩短为 10s/20s，快速验证完整流程
+**Windows 10+：**
+
+```bash
+# 先安装 Python 3.8+（从 python.org 下载，勾选 "Add to PATH"）
+pip install -r requirements.txt
+```
+
+### 2. 运行
+
+```bash
+python3 main.py        # Linux
+python main.py         # Windows
+```
+
+### 3. 调试模式（可选）
+
+```bash
+# 时间阈值缩短为 10s/20s，方便快速验证完整流程
 DEBUG_SHORT_INTERVALS=1 python3 main.py
 ```
 
-## 打包与安装 (deb)
+---
+
+## 🎮 使用说明
+
+| 操作 | 效果 |
+|------|------|
+| **左键点击** | 触发被摸互动动画 + 随机趣味气泡 |
+| **左键拖拽** | 移动小熊猫位置（松手自动边缘吸附） |
+| **右键** | 打开菜单（切换状态、设置、退出） |
+| **托盘单击** | 显示 / 隐藏小熊猫 |
+| **托盘右键** | 打开托盘菜单 |
+
+### 右键菜单功能
+
+- 🐾 查看当前模式与专注时长
+- 💻 / 💤 / 🔔 快速切换工作、休息、提醒状态
+- ⏱️ 重置工作计时器
+- ⚙️ 偏好设置：
+  - 设定提醒间隔（1 ~ 180 分钟）
+  - 启用 / 关闭提醒提示音
+  - 启用 / 关闭屏幕边缘吸附
+
+---
+
+## 📦 打包
+
+### Linux (deb 包)
 
 ```bash
 ./scripts/build_deb.sh
-sudo dpkg -i build_deb/spirit-cub_1.0.0_all.deb
-
-spirit-cub                # 启动
-sudo dpkg -r spirit-cub   # 卸载
+sudo dpkg -i build_deb/spirit-cub_1.0.0_all.deb   # 安装
+spirit-cub                                         # 启动
+sudo dpkg -r spirit-cub                            # 卸载
 ```
 
-## 测试
+### Windows (便携 exe)
+
+```bash
+pip install pyinstaller
+pyinstaller --noconsole --onefile --add-data "assets;assets" main.py
+```
+
+生成的 `dist/main.exe` 可直接分发运行。
+
+---
+
+## 🧪 测试
 
 ```bash
 python3 -m unittest discover tests
 ```
 
-## 项目结构
+---
+
+## 📁 项目结构
 
 ```
 spirit_cub/
 ├── src/
-│   ├── config.py            # 时间阈值、偏好设置持久化
-│   ├── input_monitor.py     # pynput 键鼠监听与防抖优化
-│   ├── pet_state.py         # 状态机与真实时间戳工作计时
-│   ├── pet_widget.py        # 透明置顶窗口、边缘吸附、抚摸互动与右键菜单
-│   ├── bubble.py            # 漫画尖角、淡入淡出、防越界气泡组件
-│   ├── tray.py              # 系统托盘与原生桌面通知
-│   └── asset_generator.py   # 4x超采样 Lanczos 逐帧动画生成器
-├── assets/                  # 高清平滑的 GIF/PNG 素材
-├── scripts/build_deb.sh     # deb 打包脚本
-├── packaging/               # control + .desktop
+│   ├── config.py            # 配置管理（跨平台持久化）
+│   ├── input_monitor.py     # 键鼠监听与防抖
+│   ├── pet_state.py         # 状态机与真实时间戳计时
+│   ├── pet_widget.py        # 桌面窗口、拖拽吸附、右键菜单
+│   ├── bubble.py            # 漫画气泡组件
+│   ├── tray.py              # 系统托盘与桌面通知
+│   └── asset_generator.py   # 4x 超采样动画生成器
+├── assets/                  # 自动生成的 GIF/PNG 素材
+├── scripts/build_deb.sh     # Linux deb 打包脚本
+├── packaging/               # deb 打包元数据
 ├── tests/test_state.py      # 状态机单元测试
 ├── main.py                  # 启动入口
+├── requirements.txt         # Python 依赖
 └── plan.md                  # 设计文档
 ```
+
+---
+
+## ⚙️ 配置文件
+
+配置自动保存在：
+
+| 系统 | 路径 |
+|------|------|
+| Linux | `~/.config/spirit-cub/config.json` |
+| Windows | `%APPDATA%\spirit-cub\config.json` |
+
+可配置项：`pet_width`（窗口大小）、`work_idle_timeout`（空闲判定秒数）、`work_limit_time`（提醒间隔秒数）、`sound_enabled`（提示音）、`tray_notification`（系统通知）、`edge_snap`（边缘吸附）、`reminder_messages`（自定义提醒文案）。

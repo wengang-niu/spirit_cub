@@ -1,0 +1,4 @@
+# Spirit Cub 依赖（Linux / Windows 通用）
+PyQt5>=5.15
+pynput>=1.7
+Pillow>=9.0
